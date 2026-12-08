@@ -22,5 +22,6 @@ riipl
 .env
 .env.*
 .agents/
+.cache/
 .sec
 .sec/
