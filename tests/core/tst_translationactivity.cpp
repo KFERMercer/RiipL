@@ -11,8 +11,6 @@
 #include <QJsonArray>
 #include <QJsonObject>
 
-#include <utility>
-
 namespace {
 
 QJsonObject chatBody(const QString& prompt)

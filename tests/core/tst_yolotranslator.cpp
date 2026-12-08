@@ -17,9 +17,6 @@
 #include <QTcpServer>
 #include <QTcpSocket>
 
-#include <memory>
-#include <utility>
-
 namespace {
 
 QByteArray s_originalHome;
