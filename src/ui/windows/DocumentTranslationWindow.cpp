@@ -693,6 +693,12 @@ void DocumentTranslationWindow::setRunning(bool running)
 void DocumentTranslationWindow::setLoading(bool loading)
 {
     m_loading = loading;
+    if (loading) {
+        m_progress->setRange(0, 0);
+    } else {
+        m_progress->setRange(0, 1);
+        m_progress->setValue(0);
+    }
     updateActions();
 }
 
@@ -700,7 +706,7 @@ void DocumentTranslationWindow::updateActions()
 {
     const bool idle = !m_running && !m_loading;
     m_translateAction->setEnabled(idle);
-    m_stopAction->setEnabled(m_running);
+    m_stopAction->setEnabled(m_running || m_loading);
     m_pathEdit->setEnabled(idle);
     m_browseButton->setEnabled(idle);
     updateOptionsEnabled();
