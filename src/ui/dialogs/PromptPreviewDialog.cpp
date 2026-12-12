@@ -51,6 +51,15 @@ void updatePane(TranslationEdit* pane, const QString& text)
     pane->horizontalScrollBar()->setValue(horizontal);
 }
 
+void populateCombo(QComboBox* combo, const QList<std::pair<QString, QString>>& items,
+                   const QString& key)
+{
+    for (const std::pair<QString, QString>& item : items)
+        combo->addItem(item.first, item.second);
+    selectComboItem(combo, ConfigManager::instance()->stringValue(key),
+                    Defaults::value(key).toString());
+}
+
 }
 
 PromptPreviewDialog::PromptPreviewDialog(QWidget* parent)
@@ -67,24 +76,14 @@ PromptPreviewDialog::PromptPreviewDialog(QWidget* parent)
 
     auto* form = new QFormLayout();
     m_source = createTextBox();
-    m_source->setPlainText(QStringLiteral("Hello, world!"));
+    m_source->setPlainText(QStringLiteral("The quick brown fox jumps over the lazy dog."));
     m_sourceLang = new QComboBox(this);
-    for (const std::pair<QString, QString>& item : languageItems(true, custom))
-        m_sourceLang->addItem(item.first, item.second);
-    selectComboItem(m_sourceLang, config->stringValue(Keys::translationSourceLang),
-                    Defaults::value(Keys::translationSourceLang).toString());
+    populateCombo(m_sourceLang, languageItems(true, custom), Keys::translationSourceLang);
     m_target = new QComboBox(this);
-    for (const std::pair<QString, QString>& item : languageItems(false, custom))
-        m_target->addItem(item.first, item.second);
-    selectComboItem(m_target, config->stringValue(Keys::translationTargetLang),
-                    Defaults::value(Keys::translationTargetLang).toString());
+    populateCombo(m_target, languageItems(false, custom), Keys::translationTargetLang);
     m_tone = new QComboBox(this);
-    for (const std::pair<QString, QString>& item
-         : toneItems(config->value(Keys::translationCustomTones).toArray())) {
-        m_tone->addItem(item.first, item.second);
-    }
-    selectComboItem(m_tone, config->stringValue(Keys::translationTone),
-                    Defaults::value(Keys::translationTone).toString());
+    populateCombo(m_tone, toneItems(config->value(Keys::translationCustomTones).toArray()),
+                  Keys::translationTone);
     m_style = createTextBox();
     m_style->setPlainText(config->stringValue(Keys::translationStyle));
     m_background = createTextBox();
