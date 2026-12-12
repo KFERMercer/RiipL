@@ -12,7 +12,7 @@ TranslationEdit::TranslationEdit(QWidget* parent)
     : QTextEdit(parent)
 {
     setReadOnly(true);
-    setTextInteractionFlags(Qt::TextSelectableByMouse);
+    setTextInteractionFlags(Qt::TextSelectableByMouse | Qt::TextSelectableByKeyboard);
 }
 
 void TranslationEdit::setWordSelectionEnabled(bool enabled)
