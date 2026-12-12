@@ -14,16 +14,42 @@
 #include <QDialogButtonBox>
 #include <QFormLayout>
 #include <QGroupBox>
+#include <QLabel>
+#include <QPlainTextEdit>
+#include <QScrollBar>
+#include <QSplitter>
 #include <QTextDocument>
-#include <QTextEdit>
 #include <QVBoxLayout>
 #include <QtMath>
 
+#include <algorithm>
 #include <utility>
 
 namespace {
 
 constexpr int kInputLines = 4;
+
+void updatePane(TranslationEdit* pane, const QString& text)
+{
+    if (pane->toPlainText() == text)
+        return;
+
+    const QTextCursor cursor = pane->textCursor();
+    const int position = cursor.position();
+    const int anchor = cursor.anchor();
+    const int vertical = pane->verticalScrollBar()->value();
+    const int horizontal = pane->horizontalScrollBar()->value();
+
+    pane->setResult(text);
+
+    const int length = pane->document()->characterCount() - 1;
+    QTextCursor restored(pane->document());
+    restored.setPosition((std::min)(anchor, length));
+    restored.setPosition((std::min)(position, length), QTextCursor::KeepAnchor);
+    pane->setTextCursor(restored);
+    pane->verticalScrollBar()->setValue(vertical);
+    pane->horizontalScrollBar()->setValue(horizontal);
+}
 
 }
 
@@ -73,38 +99,47 @@ PromptPreviewDialog::PromptPreviewDialog(QWidget* parent)
 
     auto* previewGroup = new QGroupBox(tr("Preview"), this);
     auto* previewLayout = new QVBoxLayout(previewGroup);
-    auto* previewForm = new QFormLayout();
-    // The role names the model reads the two prompts under, so they stay English.
+    auto* splitter = new QSplitter(Qt::Vertical, previewGroup);
     m_system = createPreviewPane();
     m_user = createPreviewPane();
-    previewForm->addRow(QStringLiteral("System"), m_system);
-    previewForm->addRow(QStringLiteral("User"), m_user);
-    previewLayout->addLayout(previewForm);
+    const auto addPane = [previewGroup, splitter](const QString& labelText,
+                                                       TranslationEdit* pane) {
+        auto* paneWidget = new QWidget(previewGroup);
+        auto* paneLayout = new QVBoxLayout(paneWidget);
+        auto* label = new QLabel(labelText, paneWidget);
+        label->setBuddy(pane);
+        paneLayout->addWidget(label);
+        paneLayout->addWidget(pane, 1);
+        splitter->addWidget(paneWidget);
+    };
+    // The role names the model reads the two prompts under, so they stay English.
+    addPane(QStringLiteral("System"), m_system);
+    addPane(QStringLiteral("User"), m_user);
+    splitter->setChildrenCollapsible(false);
+    previewLayout->addWidget(splitter);
     layout->addWidget(previewGroup, 1);
 
     auto* buttons = new QDialogButtonBox(QDialogButtonBox::Close, this);
     layout->addWidget(buttons);
     connect(buttons, &QDialogButtonBox::rejected, this, &QDialog::close);
 
-    connect(m_source, &QTextEdit::textChanged, this, &PromptPreviewDialog::refresh);
+    connect(m_source, &QPlainTextEdit::textChanged, this, &PromptPreviewDialog::refresh);
     connect(m_sourceLang, &QComboBox::currentIndexChanged, this, &PromptPreviewDialog::refresh);
     connect(m_target, &QComboBox::currentIndexChanged, this, &PromptPreviewDialog::refresh);
     connect(m_tone, &QComboBox::currentIndexChanged, this, &PromptPreviewDialog::refresh);
-    connect(m_style, &QTextEdit::textChanged, this, &PromptPreviewDialog::refresh);
-    connect(m_background, &QTextEdit::textChanged, this, &PromptPreviewDialog::refresh);
+    connect(m_style, &QPlainTextEdit::textChanged, this, &PromptPreviewDialog::refresh);
+    connect(m_background, &QPlainTextEdit::textChanged, this, &PromptPreviewDialog::refresh);
     refresh();
-    WindowState::track(this, WindowState::Id::promptPreview);
+    WindowState::track(this, WindowState::Id::promptPreview, splitter);
 }
 
-QTextEdit* PromptPreviewDialog::createTextBox()
+QPlainTextEdit* PromptPreviewDialog::createTextBox()
 {
-    auto* view = new QTextEdit(this);
+    auto* view = new QPlainTextEdit(this);
     view->setTabChangesFocus(true);
-    // Plain text only, so a paste carries no formatting into the prompt.
-    view->setAcceptRichText(false);
-    view->setFixedHeight(kInputLines * view->fontMetrics().lineSpacing()
-                         + 2 * qRound(view->document()->documentMargin())
-                         + 2 * view->frameWidth());
+    view->setMinimumHeight(kInputLines * view->fontMetrics().lineSpacing()
+                           + 2 * qRound(view->document()->documentMargin())
+                           + 2 * view->frameWidth());
     return view;
 }
 
@@ -112,6 +147,7 @@ TranslationEdit* PromptPreviewDialog::createPreviewPane()
 {
     auto* view = new TranslationEdit(this);
     view->setFont(AppFonts::fixedWidth());
+    view->setLineWrapMode(QTextEdit::NoWrap);
     view->setWordSelectionEnabled(false);
     view->setPlaceholderText(tr("(empty prompt)"));
     return view;
@@ -129,7 +165,6 @@ void PromptPreviewDialog::refresh()
     context.glossaryEnabled = m_glossaryEnabled;
     context.glossary = m_glossary;
     const PromptBuilder::Result result = PromptBuilder::build(context);
-    // Replacing the text also puts the reader back at the top of the prompt.
-    m_system->setResult(result.system);
-    m_user->setResult(result.user);
+    updatePane(m_system, result.system);
+    updatePane(m_user, result.user);
 }
