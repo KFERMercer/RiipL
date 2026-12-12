@@ -503,7 +503,8 @@ QWidget* SettingsDialog::createTranslationPage()
     auto* clearHistoryButton = new QPushButton(page);
     connect(clearHistoryButton, &QPushButton::clicked, this, [this]() {
         if (QMessageBox::question(this, QCoreApplication::applicationName(),
-                                  tr("Delete all history records?"))
+                                  tr("Delete all history records?"),
+                                  QMessageBox::Yes | QMessageBox::No, QMessageBox::No)
             == QMessageBox::Yes)
             m_history->clear();
     });
@@ -575,7 +576,8 @@ QWidget* SettingsDialog::createDocumentPage()
     auto* clearButton = new QPushButton(page);
     connect(clearButton, &QPushButton::clicked, this, [this]() {
         if (QMessageBox::question(this, QCoreApplication::applicationName(),
-                                  tr("Delete all document translation caches?"))
+                                  tr("Delete all document translation caches?"),
+                                  QMessageBox::Yes | QMessageBox::No, QMessageBox::No)
             == QMessageBox::Yes) {
             DocumentCache::clearAll();
         }
