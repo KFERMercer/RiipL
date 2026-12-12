@@ -135,7 +135,8 @@ inline const bool clipboardMonitor = false;
 inline const bool historyEnabled = true;
 inline const int historyMaxRecords = 500;
 
-inline const QString promptSystem = QStringLiteral("You are a professional translator.");
+inline const QString promptSystem =
+    QStringLiteral("You are a professional translator. Your native language is {target_lang}.");
 
 // A reference template renders its own label, fence and placeholder, and is
 // emitted only while its variable holds a value.

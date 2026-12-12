@@ -46,7 +46,9 @@ void TestPromptBuilder::substitutesContextValues()
     context.targetLang = QStringLiteral("zh");
 
     PromptBuilder::Result result = PromptBuilder::build(context);
-    QCOMPARE(result.system, Defaults::promptSystem);
+    QCOMPARE(result.system,
+             QStringLiteral("You are a professional translator. "
+                            "Your native language is Chinese."));
     QVERIFY(result.user.contains(QStringLiteral("Chinese")));
     QVERIFY(result.user.contains(QStringLiteral("Hello")));
     QVERIFY(!result.user.contains(QStringLiteral("{target_lang}")));
@@ -448,7 +450,9 @@ void TestPromptBuilder::buildsDocumentPrompt()
     context.targetLang = QStringLiteral("en");
     context.tone = QStringLiteral("formal");
     const PromptBuilder::Result result = PromptBuilder::buildDocument(context, window);
-    QCOMPARE(result.system, Defaults::promptSystem);
+    QCOMPARE(result.system,
+             QStringLiteral("You are a professional translator. "
+                            "Your native language is English."));
 
     // The reference block leads the message exactly as it does for a
     // translation, so an unset option stays out of the document prompt too.
