@@ -1299,47 +1299,47 @@
 <context>
     <name>PromptPreviewDialog</name>
     <message>
-        <location filename="../../src/ui/dialogs/PromptPreviewDialog.cpp" line="68"/>
+        <location filename="../../src/ui/dialogs/PromptPreviewDialog.cpp" line="65"/>
         <source>Prompt preview</source>
         <translation>提示词预览</translation>
     </message>
     <message>
-        <location filename="../../src/ui/dialogs/PromptPreviewDialog.cpp" line="91"/>
+        <location filename="../../src/ui/dialogs/PromptPreviewDialog.cpp" line="88"/>
         <source>Text to translate</source>
         <translation>待翻译文本</translation>
     </message>
     <message>
-        <location filename="../../src/ui/dialogs/PromptPreviewDialog.cpp" line="92"/>
+        <location filename="../../src/ui/dialogs/PromptPreviewDialog.cpp" line="89"/>
         <source>Source language</source>
         <translation>源语言</translation>
     </message>
     <message>
-        <location filename="../../src/ui/dialogs/PromptPreviewDialog.cpp" line="93"/>
+        <location filename="../../src/ui/dialogs/PromptPreviewDialog.cpp" line="90"/>
         <source>Target language</source>
         <translation>目标语言</translation>
     </message>
     <message>
-        <location filename="../../src/ui/dialogs/PromptPreviewDialog.cpp" line="94"/>
+        <location filename="../../src/ui/dialogs/PromptPreviewDialog.cpp" line="91"/>
         <source>Tone</source>
         <translation>语气</translation>
     </message>
     <message>
-        <location filename="../../src/ui/dialogs/PromptPreviewDialog.cpp" line="95"/>
+        <location filename="../../src/ui/dialogs/PromptPreviewDialog.cpp" line="92"/>
         <source>Style</source>
         <translation>风格</translation>
     </message>
     <message>
-        <location filename="../../src/ui/dialogs/PromptPreviewDialog.cpp" line="96"/>
+        <location filename="../../src/ui/dialogs/PromptPreviewDialog.cpp" line="93"/>
         <source>Background</source>
         <translation>背景信息</translation>
     </message>
     <message>
-        <location filename="../../src/ui/dialogs/PromptPreviewDialog.cpp" line="99"/>
+        <location filename="../../src/ui/dialogs/PromptPreviewDialog.cpp" line="97"/>
         <source>Preview</source>
         <translation>预览</translation>
     </message>
     <message>
-        <location filename="../../src/ui/dialogs/PromptPreviewDialog.cpp" line="151"/>
+        <location filename="../../src/ui/dialogs/PromptPreviewDialog.cpp" line="147"/>
         <source>(empty prompt)</source>
         <translation>（空提示词）</translation>
     </message>

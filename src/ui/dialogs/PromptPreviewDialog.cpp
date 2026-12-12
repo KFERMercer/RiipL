@@ -14,20 +14,17 @@
 #include <QDialogButtonBox>
 #include <QFormLayout>
 #include <QGroupBox>
+#include <QHBoxLayout>
 #include <QLabel>
 #include <QPlainTextEdit>
 #include <QScrollBar>
 #include <QSplitter>
-#include <QTextDocument>
 #include <QVBoxLayout>
-#include <QtMath>
 
 #include <algorithm>
 #include <utility>
 
 namespace {
-
-constexpr int kInputLines = 4;
 
 void updatePane(TranslationEdit* pane, const QString& text)
 {
@@ -94,7 +91,8 @@ PromptPreviewDialog::PromptPreviewDialog(QWidget* parent)
     form->addRow(tr("Tone"), m_tone);
     form->addRow(tr("Style"), m_style);
     form->addRow(tr("Background"), m_background);
-    layout->addLayout(form);
+    auto* content = new QHBoxLayout();
+    content->addLayout(form);
 
     auto* previewGroup = new QGroupBox(tr("Preview"), this);
     auto* previewLayout = new QVBoxLayout(previewGroup);
@@ -116,7 +114,8 @@ PromptPreviewDialog::PromptPreviewDialog(QWidget* parent)
     addPane(QStringLiteral("User"), m_user);
     splitter->setChildrenCollapsible(false);
     previewLayout->addWidget(splitter);
-    layout->addWidget(previewGroup, 1);
+    content->addWidget(previewGroup, 1);
+    layout->addLayout(content, 1);
 
     auto* buttons = new QDialogButtonBox(QDialogButtonBox::Close, this);
     layout->addWidget(buttons);
@@ -136,9 +135,6 @@ QPlainTextEdit* PromptPreviewDialog::createTextBox()
 {
     auto* view = new QPlainTextEdit(this);
     view->setTabChangesFocus(true);
-    view->setMinimumHeight(kInputLines * view->fontMetrics().lineSpacing()
-                           + 2 * qRound(view->document()->documentMargin())
-                           + 2 * view->frameWidth());
     return view;
 }
 
