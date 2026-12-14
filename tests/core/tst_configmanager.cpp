@@ -44,9 +44,12 @@ void TestConfigManager::fallsBackToDefaults()
              Defaults::apiMaxConcurrency);
     QCOMPARE(ConfigManager::instance()->boolValue(Keys::documentConcurrent),
              Defaults::documentConcurrent);
+    QCOMPARE(ConfigManager::instance()->boolValue(Keys::documentStrictCache),
+             Defaults::documentStrictCache);
     QCOMPARE(Defaults::apiMaxTokens, 8192);
     QCOMPARE(Defaults::apiMaxConcurrency, 1);
     QVERIFY(Defaults::documentConcurrent);
+    QVERIFY(!Defaults::documentStrictCache);
     QVERIFY(ConfigManager::instance()->isDefault(Keys::apiModel));
     QFile file(ConfigManager::instance()->configFilePath());
     QVERIFY(file.open(QIODevice::ReadOnly));

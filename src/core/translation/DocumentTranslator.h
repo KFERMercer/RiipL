@@ -42,7 +42,7 @@ struct DocumentRunOptions
 // the window holds. A window goes into the shared translation pool as the run takes
 // it, so an interactive request passes the windows still queued. A window that has
 // used its attempts is left out while the run carries on, and a cache answers the
-// windows whose request it already holds.
+// windows it holds for their source text and target language.
 class DocumentTranslator : public QObject
 {
     Q_OBJECT
@@ -76,13 +76,15 @@ private:
     struct WindowRequest
     {
         QJsonObject body;
-        QString digest;
+        QString strictSample;
+        QString looseSample;
     };
 
     DocumentWindowPrompt windowPrompt(int index) const;
     WindowRequest buildRequest(int index) const;
+    QString looseSample(int index) const;
     // Answer the cache holds for a window, when it still fits the window.
-    std::optional<QStringList> cachedTranslation(int index, const QString& digest) const;
+    std::optional<QStringList> cachedTranslation(int index, const WindowRequest& request) const;
 
     // Hands the next window to the pool. A run translating one window at a time
     // waits for the window in hand to settle first.
@@ -108,8 +110,8 @@ private:
     QVector<QStringList> m_translations;
     // Request the pool carries for a window, 0 while none is in flight.
     QVector<TranslationPool::JobId> m_jobs;
-    // Digest of the request a window last went out with, and the sends it has used.
-    QVector<QString> m_samples;
+    // Strict sample of the window's request, and the sends it has used.
+    QVector<QString> m_strictSamples;
     QVector<int> m_attempts;
     // Whether a window is accepted or left out, so it is never sent again.
     QVector<bool> m_settled;
@@ -121,6 +123,7 @@ private:
     int m_retries = 0;
     int m_retryDelayMs = DocumentRetry::delayMs;
     std::optional<DocumentCache> m_cache = std::nullopt;
+    DocumentCache::Mode m_cacheMode = DocumentCache::Mode::Loose;
     // Next window the run has not taken.
     int m_nextWindow = 0;
     int m_completed = 0;

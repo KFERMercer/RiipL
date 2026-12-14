@@ -31,6 +31,13 @@ QJsonArray canonicalHeaders(const QString& raw)
     return pairs;
 }
 
+QString digestOf(const QJsonDocument& document)
+{
+    QCryptographicHash hash(QCryptographicHash::Sha256);
+    hash.addData(document.toJson(QJsonDocument::Compact));
+    return QString::fromLatin1(hash.result().toHex());
+}
+
 }
 
 DocumentTranslator::DocumentTranslator(QObject* parent)
@@ -58,7 +65,7 @@ void DocumentTranslator::start(const QVector<DocumentWindow>& windows,
     // A window without an answer yet renders as its own source text.
     m_translations.resize(m_windows.size());
     m_jobs.assign(m_windows.size(), 0);
-    m_samples.assign(m_windows.size(), QString());
+    m_strictSamples.assign(m_windows.size(), QString());
     m_attempts.assign(m_windows.size(), 0);
     m_settled.assign(m_windows.size(), false);
     m_context = context;
@@ -68,6 +75,9 @@ void DocumentTranslator::start(const QVector<DocumentWindow>& windows,
         : (std::max)(0, ConfigManager::instance()->intValue(Keys::documentRetryCount));
     m_retryDelayMs = (std::max)(0, options.retryDelayMs);
     m_cache = std::move(cache);
+    m_cacheMode = ConfigManager::instance()->boolValue(Keys::documentStrictCache)
+        ? DocumentCache::Mode::Strict
+        : DocumentCache::Mode::Loose;
     m_failedSamples.clear();
     m_nextWindow = 0;
     m_completed = 0;
@@ -96,9 +106,9 @@ DocumentWindowPrompt DocumentTranslator::windowPrompt(int index) const
     return prompt;
 }
 
-// The answer follows what the model is asked — the endpoint, the headers and the
-// body — and nothing that only carries the request there. The window number is no
-// part of it, so any document sending the same request reuses the same answer.
+// The strict sample covers what the model is asked: the endpoint, headers and body.
+// The loose sample covers only the window's source text and target language.
+// Neither includes the window number.
 DocumentTranslator::WindowRequest DocumentTranslator::buildRequest(int index) const
 {
     TranslationContext context = m_context;
@@ -113,23 +123,32 @@ DocumentTranslator::WindowRequest DocumentTranslator::buildRequest(int index) co
     digestBody.remove(QStringLiteral("stream"));
 
     const ApiClient::Connection connection = ApiClient::Connection::configured();
-    const QJsonObject sample{
+    const QJsonObject identity{
         {QStringLiteral("base_url"), connection.baseUrl},
         {QStringLiteral("headers"), canonicalHeaders(connection.customHeaders)},
         {QStringLiteral("body"), digestBody}
     };
 
-    QCryptographicHash hash(QCryptographicHash::Sha256);
-    hash.addData(QJsonDocument(sample).toJson(QJsonDocument::Compact));
-    return {body, QString::fromLatin1(hash.result().toHex())};
+    WindowRequest request;
+    request.body = body;
+    request.strictSample = digestOf(QJsonDocument(identity));
+    request.looseSample = looseSample(index);
+    return request;
+}
+
+QString DocumentTranslator::looseSample(int index) const
+{
+    const QJsonArray sample{m_sources.at(index), m_context.targetLang};
+    return digestOf(QJsonDocument(sample));
 }
 
 std::optional<QStringList> DocumentTranslator::cachedTranslation(int index,
-                                                                const QString& digest) const
+                                                                 const WindowRequest& request) const
 {
     if (!m_cache)
         return std::nullopt;
-    const std::optional<QString> answer = m_cache->cachedAnswer(digest);
+    const std::optional<QString> answer = m_cache->cachedAnswer(
+        request.looseSample, request.strictSample, m_cacheMode);
     if (!answer)
         return std::nullopt;
     return DocumentSegmenter::splitTranslation(m_windows.at(index), *answer);
@@ -198,9 +217,9 @@ void DocumentTranslator::processWindow(int index)
     const quint64 generation = m_generation;
     const WindowRequest request = buildRequest(index);
     if (m_cache) {
-        if (const std::optional<QStringList> lines = cachedTranslation(index, request.digest)) {
+        if (const std::optional<QStringList> lines = cachedTranslation(index, request)) {
             // The answer stands in place of the attempts that failed.
-            m_cache->removeFailure(request.digest);
+            m_cache->removeFailure(request.strictSample);
             acceptWindow(index, *lines);
             return;
         }
@@ -210,16 +229,15 @@ void DocumentTranslator::processWindow(int index)
     sendWindow(index, request);
 }
 
-// The digest goes with the attempt, so the answer is kept under the request that
-// produced it.
+// The strict sample travels with the attempt that produces the answer.
 void DocumentTranslator::sendWindow(int index, const WindowRequest& request)
 {
     const int priority = m_attempts.at(index) > 0 ? m_options.priorityRetry
                                                   : m_options.priority;
     ++m_attempts[index];
-    m_samples[index] = request.digest;
+    m_strictSamples[index] = request.strictSample;
     if (m_cache)
-        m_cache->removeFailure(request.digest);
+        m_cache->removeFailure(request.strictSample);
 
     m_jobs[index] = TranslationPool::instance()->enqueue(request.body, priority,
         [this, index](const QString& response) { handleWindowFinished(index, response); },
@@ -255,7 +273,7 @@ void DocumentTranslator::handleWindowFinished(int index, const QString& response
     if (!lines) {
         // Kept as it came back, so a window that keeps failing can be inspected.
         if (m_cache)
-            m_cache->storeFailure(m_samples.at(index), response);
+            m_cache->storeFailure(m_strictSamples.at(index), response);
         retryOrFail(index);
         return;
     }
@@ -263,8 +281,10 @@ void DocumentTranslator::handleWindowFinished(int index, const QString& response
     // The answer is kept for the next run; the failures of the attempts before it
     // go.
     if (m_cache) {
-        m_cache->storeAnswer(m_samples.at(index), PromptBuilder::documentWindowData(*lines));
-        m_cache->removeFailure(m_samples.at(index));
+        const QString loose = looseSample(index);
+        m_cache->storeAnswer(loose, m_strictSamples.at(index),
+                             PromptBuilder::documentWindowData(*lines));
+        m_cache->removeFailure(m_strictSamples.at(index));
     }
     const quint64 generation = m_generation;
     acceptWindow(index, *lines);
@@ -302,7 +322,7 @@ void DocumentTranslator::retryOrFail(int index)
 
     const quint64 generation = m_generation;
     m_settled[index] = true;
-    m_failedSamples.append(m_samples.at(index).left(kReportedSampleCharacters));
+    m_failedSamples.append(m_strictSamples.at(index).left(kReportedSampleCharacters));
     // The window goes out as its source text, so the document keeps its place.
     emit windowTranslated(index, DocumentSegmenter::renderWindow(m_windows.at(index), QStringList()));
     if (generation != m_generation)

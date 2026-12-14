@@ -85,6 +85,7 @@ inline const QString documentWindowLines = QStringLiteral("document.window_lines
 inline const QString documentRetryCount = QStringLiteral("document.retry_count");
 inline const QString documentConcurrent = QStringLiteral("document.concurrent");
 inline const QString documentCacheEnabled = QStringLiteral("document.cache_enabled");
+inline const QString documentStrictCache = QStringLiteral("document.strict_cache");
 
 inline const QString glossaryEnabled = QStringLiteral("glossary.enabled");
 inline const QString glossaryEntries = QStringLiteral("glossary.entries");
@@ -127,6 +128,7 @@ inline const int documentWindowLines = 10;
 inline const int documentRetryCount = 5;
 inline const bool documentConcurrent = true;
 inline const bool documentCacheEnabled = true;
+inline const bool documentStrictCache = false;
 
 inline const bool glossaryEnabled = true;
 
@@ -293,6 +295,7 @@ inline QJsonValue value(const QString& key)
         {Keys::documentRetryCount, documentRetryCount},
         {Keys::documentConcurrent, documentConcurrent},
         {Keys::documentCacheEnabled, documentCacheEnabled},
+        {Keys::documentStrictCache, documentStrictCache},
         {Keys::glossaryEnabled, glossaryEnabled},
         {Keys::glossaryEntries, QJsonArray()},
         {Keys::promptSystem, promptSystem},

@@ -201,8 +201,7 @@ QJsonObject chatBody(const QString& prompt)
     };
 }
 
-// Cache file names carry the digest of the request and a JSON suffix, and
-// failures sit in their own directory.
+// Cache files are named by their loose sample; failures sit in their own directory.
 const QString kCacheSuffix = QStringLiteral(".json");
 const QString kFailureDir = QStringLiteral("failure");
 
@@ -238,6 +237,24 @@ QString cacheFileHolding(const DocumentCache& cache, const QString& marker)
             return name;
     }
     return QString();
+}
+
+QJsonArray cacheRecordsIn(const QString& path)
+{
+    QFile file(path);
+    if (!file.open(QIODevice::ReadOnly))
+        return {};
+    const QJsonDocument document = QJsonDocument::fromJson(file.readAll());
+    if (!document.isObject())
+        return {};
+    return document.object().value(QStringLiteral("entries")).toArray();
+}
+
+QJsonObject cacheAnswerIn(const QJsonObject& record)
+{
+    const QJsonDocument document = QJsonDocument::fromJson(
+        record.value(QStringLiteral("answer")).toString().toUtf8());
+    return document.isObject() ? document.object() : QJsonObject();
 }
 
 // The point past which a stopped run can no longer report anything.
@@ -287,7 +304,7 @@ private slots:
     void cachesAcceptedAnswers();
     void cachesAnswersInLineOrder();
     void reusesCachedAnswersOnTheNextRun();
-    void reusesARequestOfAnotherDocument();
+    void sharesTheCacheWithAnotherDocument();
     void requestsOnlyTheWindowsTheCacheMisses();
     void handsTheFirstWindowOverBeforeTheRest();
     void reportsTheCachedWindowsBeforeTheModel();
@@ -1060,8 +1077,7 @@ void TestDocumentTranslator::reusesTheSamePoolForASecondRun()
     }
 }
 
-// A run keeps the answer of every window it accepts, in the file its request
-// names.
+// A run stores accepted window answers under their loose sample.
 void TestDocumentTranslator::cachesAcceptedAnswers()
 {
     const QVector<DocumentWindow> windows = document(2, 3);
@@ -1076,16 +1092,18 @@ void TestDocumentTranslator::cachesAcceptedAnswers()
     QVERIFY(TestSupport::waitFor([&] { return !finished.isEmpty(); }, 10000));
     QCOMPARE(m_api.requests, 2);
 
-    // One file per window, holding its lines keyed by line number and named by
-    // the whole digest of the request.
+    // Each window file holds one record with its strict sample and answer lines.
     const QStringList files = cacheFiles(cache);
     QCOMPARE(files.size(), 2);
     QSet<QString> firstLines;
     for (const QString& file : files) {
         QCOMPARE(file.size(), 64 + kCacheSuffix.size());
-        QFile cached(cachePath(cache, file));
-        QVERIFY(cached.open(QIODevice::ReadOnly));
-        const QJsonObject answer = QJsonDocument::fromJson(cached.readAll()).object();
+        const QJsonArray records = cacheRecordsIn(cachePath(cache, file));
+        QCOMPARE(records.size(), 1);
+        const QJsonObject record = records.first().toObject();
+        QCOMPARE(record.value(QStringLiteral("sequence")).toInt(), 1);
+        QCOMPARE(record.value(QStringLiteral("sample")).toString().size(), 64);
+        const QJsonObject answer = cacheAnswerIn(record);
         QCOMPARE(answer.size(), 3);
         for (auto it = answer.constBegin(); it != answer.constEnd(); ++it)
             QVERIFY(it.value().toString().startsWith(QStringLiteral("译文 window ")));
@@ -1114,9 +1132,9 @@ void TestDocumentTranslator::cachesAnswersInLineOrder()
 
     const QStringList files = cacheFiles(cache);
     QCOMPARE(files.size(), 1);
-    QFile cached(cachePath(cache, files.first()));
-    QVERIFY(cached.open(QIODevice::ReadOnly));
-    const QString answer = QString::fromUtf8(cached.readAll());
+    const QJsonArray records = cacheRecordsIn(cachePath(cache, files.first()));
+    QCOMPARE(records.size(), 1);
+    const QString answer = records.first().toObject().value(QStringLiteral("answer")).toString();
 
     int previous = -1;
     QStringList lines;
@@ -1169,9 +1187,9 @@ void TestDocumentTranslator::reusesCachedAnswersOnTheNextRun()
     QCOMPARE(reports, 3);
 }
 
-// The entry is named by the request, so a window of another document is answered
-// from the cache.
-void TestDocumentTranslator::reusesARequestOfAnotherDocument()
+// Another document with the same loose sample reuses the cache; strict mode needs
+// the same request.
+void TestDocumentTranslator::sharesTheCacheWithAnotherDocument()
 {
     const QVector<DocumentWindow> full = document(3, 3);
     const DocumentCache cache(TestSupport::tempDir() + QStringLiteral("/cache"));
@@ -1189,8 +1207,8 @@ void TestDocumentTranslator::reusesARequestOfAnotherDocument()
     QCOMPARE(finished.size(), 1);
     QCOMPARE(m_api.requests, 3);
 
-    // The last window of the tail sends the request of the last window of the full
-    // document: the same lines and the same neighbour. The one ahead of it differs.
+    // The last tail window matches its full-document request; the one before it only
+    // shares the loose sample.
     const QVector<DocumentWindow> tail = full.mid(1);
     m_api.requests = 0;
     progress.clear();
@@ -1198,9 +1216,17 @@ void TestDocumentTranslator::reusesARequestOfAnotherDocument()
     QVERIFY(TestSupport::waitFor([&] { return finished.size() == 2; }, 10000));
     QCOMPARE(finished.size(), 2);
 
-    QCOMPARE(m_api.requests, 1);
+    QCOMPARE(m_api.requests, 0);
     QCOMPARE(progress.first(), qMakePair(0, 2));
     QCOMPARE(progress.last(), qMakePair(2, 2));
+
+    // Strict cache makes the differing window ask again.
+    ConfigManager::instance()->setValue(Keys::documentStrictCache, true);
+    m_api.requests = 0;
+    translator.start(tail, TranslationContext(), cache);
+    QVERIFY(TestSupport::waitFor([&] { return finished.size() == 3; }, 10000));
+    QCOMPARE(finished.size(), 3);
+    QCOMPARE(m_api.requests, 1);
 }
 
 // A partly cached document sends only the windows the cache does not hold.
@@ -1521,12 +1547,12 @@ void TestDocumentTranslator::separatesTheCacheByRequest()
     QCOMPARE(m_api.requests, 1);
 }
 
-// The cache key covers the body a window is sent with, so another model or an
-// extra body that overrides it asks again, while the same request is reused.
+// Strict cache makes another model or extra body ask again.
 void TestDocumentTranslator::separatesTheCacheByRequestBody()
 {
     const QVector<DocumentWindow> windows = document(1, 3);
     const DocumentCache cache(TestSupport::tempDir() + QStringLiteral("/cache"));
+    ConfigManager::instance()->setValue(Keys::documentStrictCache, true);
 
     DocumentTranslator translator;
     QStringList finished;
@@ -1543,6 +1569,8 @@ void TestDocumentTranslator::separatesTheCacheByRequestBody()
     QVERIFY(TestSupport::waitFor([&] { return finished.size() == 2; }, 10000));
     QCOMPARE(finished.size(), 2);
     QCOMPARE(m_api.requests, 1);
+    QCOMPARE(cacheFiles(cache).size(), 1);
+    QCOMPARE(cacheRecordsIn(cachePath(cache, cacheFiles(cache).first())).size(), 2);
 
     ConfigManager::instance()->setValue(Keys::apiExtraBody,
                                         QStringLiteral("{\"model\": \"third-model\"}"));
@@ -1557,14 +1585,16 @@ void TestDocumentTranslator::separatesTheCacheByRequestBody()
     QVERIFY(TestSupport::waitFor([&] { return finished.size() == 4; }, 10000));
     QCOMPARE(finished.size(), 4);
     QCOMPARE(m_api.requests, 0);
+    QCOMPARE(cacheFiles(cache).size(), 1);
+    QCOMPARE(cacheRecordsIn(cachePath(cache, cacheFiles(cache).first())).size(), 3);
 }
 
-// The endpoint and the headers are what the connection adds to a request, so
-// another endpoint or another set of headers asks again.
+// Strict cache makes another endpoint or headers ask again.
 void TestDocumentTranslator::separatesTheCacheByConnection()
 {
     const QVector<DocumentWindow> windows = document(1, 3);
     const DocumentCache cache(TestSupport::tempDir() + QStringLiteral("/cache"));
+    ConfigManager::instance()->setValue(Keys::documentStrictCache, true);
 
     DocumentTranslator translator;
     QStringList finished;
@@ -1598,15 +1628,16 @@ void TestDocumentTranslator::separatesTheCacheByConnection()
     QVERIFY(TestSupport::waitFor([&] { return finished.size() == 4; }, 10000));
     QCOMPARE(finished.size(), 4);
     QCOMPARE(m_api.requests, 0);
+    QCOMPARE(cacheFiles(cache).size(), 1);
+    QCOMPARE(cacheRecordsIn(cachePath(cache, cacheFiles(cache).first())).size(), 3);
 }
 
-// The configured header lines are a set: the same headers typed in another order,
-// with other spacing or in another case name the same request, while another
-// value is another request.
+// Strict cache canonicalizes header order; another value is another request.
 void TestDocumentTranslator::ignoresTheOrderHeadersAreTypedIn()
 {
     const QVector<DocumentWindow> windows = document(1, 3);
     const DocumentCache cache(TestSupport::tempDir() + QStringLiteral("/cache"));
+    ConfigManager::instance()->setValue(Keys::documentStrictCache, true);
 
     DocumentTranslator translator;
     QStringList finished;
@@ -1639,7 +1670,8 @@ void TestDocumentTranslator::ignoresTheOrderHeadersAreTypedIn()
     QVERIFY(TestSupport::waitFor([&] { return finished.size() == 3; }, 10000));
     QCOMPARE(finished.size(), 3);
     QCOMPARE(m_api.requests, 1);
-    QCOMPARE(cacheFiles(cache).size(), 2);
+    QCOMPARE(cacheFiles(cache).size(), 1);
+    QCOMPARE(cacheRecordsIn(cachePath(cache, cacheFiles(cache).first())).size(), 2);
 }
 
 // A setting that only carries the request there leaves the key alone, so the
@@ -1648,6 +1680,7 @@ void TestDocumentTranslator::ignoresSettingsThatDoNotShapeTheAnswer()
 {
     const QVector<DocumentWindow> windows = document(1, 3);
     const DocumentCache cache(TestSupport::tempDir() + QStringLiteral("/cache"));
+    ConfigManager::instance()->setValue(Keys::documentStrictCache, true);
 
     DocumentTranslator translator;
     QStringList finished;
@@ -1687,10 +1720,13 @@ void TestDocumentTranslator::retiresTheFailureOfAnAnsweredRequest()
     QVERIFY(TestSupport::waitFor([&] { return !finished.isEmpty(); }, 10000));
     QCOMPARE(m_api.requests, 1);
 
-    // The record of an attempt that failed, kept under the digest of its request.
+    // A failed attempt is kept under the strict sample of its request.
     const QString answer = cacheFiles(cache).first();
-    const QString sample = answer.left(answer.size() - kCacheSuffix.size());
-    QVERIFY(cache.storeFailure(sample, QStringLiteral("{\"1\":")));
+    const QString loose = answer.left(answer.size() - kCacheSuffix.size());
+    const QString strict = cacheRecordsIn(cachePath(cache, answer)).first().toObject()
+                               .value(QStringLiteral("sample")).toString();
+    QVERIFY(!strict.isEmpty());
+    QVERIFY(cache.storeFailure(strict, QStringLiteral("{\"1\":")));
 
     m_api.requests = 0;
     finished.clear();
@@ -1699,10 +1735,10 @@ void TestDocumentTranslator::retiresTheFailureOfAnAnsweredRequest()
 
     QCOMPARE(m_api.requests, 0);
     QVERIFY(failureFiles(cache).isEmpty());
-    QVERIFY(cache.cachedAnswer(sample) == PromptBuilder::documentWindowData(
-                                              {QStringLiteral("译文 window 0 line 0"),
-                                               QStringLiteral("译文 window 0 line 1"),
-                                               QStringLiteral("译文 window 0 line 2")}));
+    QVERIFY(cache.cachedAnswer(loose, strict) == PromptBuilder::documentWindowData(
+                                                   {QStringLiteral("译文 window 0 line 0"),
+                                                    QStringLiteral("译文 window 0 line 1"),
+                                                    QStringLiteral("译文 window 0 line 2")}));
 }
 
 // A stop that lands on the window the cache answers keeps the run from reaching
@@ -1767,9 +1803,22 @@ void TestDocumentTranslator::ignoresCachedAnswersOfTheWrongShape()
     const QStringList files = cacheFiles(cache);
     QCOMPARE(files.size(), 1);
     const QString path = cachePath(cache, files.first());
+    QFile cached(path);
+    QVERIFY(cached.open(QIODevice::ReadOnly));
+    const QJsonDocument document = QJsonDocument::fromJson(cached.readAll());
+    QVERIFY(document.isObject());
+    const QJsonObject root = document.object();
+    cached.close();
+    QJsonArray records = root.value(QStringLiteral("entries")).toArray();
+    QCOMPARE(records.size(), 1);
+    QJsonObject record = records.first().toObject();
+    record.insert(QStringLiteral("answer"), QStringLiteral("{\"1\": \"译文\"}"));
+    records.replace(0, record);
+    QJsonObject changed = root;
+    changed.insert(QStringLiteral("entries"), records);
     QFile stale(path);
     QVERIFY(stale.open(QIODevice::WriteOnly | QIODevice::Truncate));
-    stale.write("{\"1\": \"译文\"}");
+    stale.write(QJsonDocument(changed).toJson(QJsonDocument::Compact));
     stale.close();
 
     m_api.requests = 0;
@@ -1778,8 +1827,10 @@ void TestDocumentTranslator::ignoresCachedAnswersOfTheWrongShape()
     QCOMPARE(finished.size(), 2);
 
     QCOMPARE(m_api.requests, 1);
-    QVERIFY(stale.open(QIODevice::ReadOnly));
-    QCOMPARE(QJsonDocument::fromJson(stale.readAll()).object().size(), 3);
+    const QJsonArray after = cacheRecordsIn(path);
+    QCOMPARE(after.size(), 2);
+    const QJsonObject answer = cacheAnswerIn(after.last().toObject());
+    QCOMPARE(answer.size(), 3);
 }
 
 // A reply the translator cannot read is kept as it came back, and the next run
@@ -1800,13 +1851,15 @@ void TestDocumentTranslator::keepsUnusableAnswersAsFailures()
     translator.start(windows, TranslationContext(), cache, retryPause());
     QVERIFY(TestSupport::waitFor([&] { return reported; }, 10000));
 
-    // The unusable answer is stored with the line it lost, and no entry is
-    // written for a window the run did not accept.
+    // The unusable reply is stored under its strict sample, with no answer record.
     const QStringList failures = failureFiles(cache);
     QCOMPARE(failures.size(), 1);
+    QCOMPARE(failures.first().size(), 64 + kCacheSuffix.size());
     QFile broken(failurePath(cache, failures.first()));
     QVERIFY(broken.open(QIODevice::ReadOnly));
-    QCOMPARE(QJsonDocument::fromJson(broken.readAll()).object().size(), 2);
+    const QJsonDocument reply = QJsonDocument::fromJson(broken.readAll());
+    QVERIFY(reply.isObject());
+    QCOMPARE(reply.object().size(), 2);
     QVERIFY(cacheFiles(cache).isEmpty());
 
     // The next run reaches the model again, and its answer takes the place of

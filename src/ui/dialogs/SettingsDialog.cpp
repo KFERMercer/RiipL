@@ -586,6 +586,16 @@ QWidget* SettingsDialog::createDocumentPage()
     cacheRow->addWidget(clearButton);
     addLabeledRow(form, QT_TRANSLATE_NOOP("SettingsDialog", "Cache translations"),
                   static_cast<QLayout*>(cacheRow));
+    auto* strictCache = new ConfigCheckBox(Keys::documentStrictCache, page);
+    addLabeledRow(form, QT_TRANSLATE_NOOP("SettingsDialog", "Strict cache"), strictCache);
+    QWidget* strictCacheLabel = form->labelForField(strictCache);
+    bindText([strictCache, strictCacheLabel]() {
+        const QString hint =
+            tr("Make the cache only hit exactly the same translation requests.");
+        strictCache->setToolTip(hint);
+        if (strictCacheLabel)
+            strictCacheLabel->setToolTip(hint);
+    });
     return page;
 }
 
